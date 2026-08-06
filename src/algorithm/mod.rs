@@ -22,7 +22,7 @@ use log::{debug, info};
 use petgraph::stable_graph::{EdgeIndex, NodeIndex, StableDiGraph};
 
 use crate::configure::{Config, CrossingMinimization, RankingType};
-use crate::{util::weakly_connected_components, Layout, Layouts};
+use crate::{util::weakly_connected_components, Layout, LayoutVertex, Layouts};
 use p0_cycle_removal as p0;
 use p1_layering as p1;
 use p2_reduce_crossings as p2;
@@ -86,15 +86,26 @@ impl Default for Vertex {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Edge {
+    input_id: usize,
     weight: i32,
     cut_value: Option<i32>,
     is_tree_edge: bool,
     has_type_1_conflict: bool,
 }
 
+impl Edge {
+    pub(super) fn with_input_id(input_id: usize) -> Self {
+        Self {
+            input_id,
+            ..Default::default()
+        }
+    }
+}
+
 impl Default for Edge {
     fn default() -> Self {
         Self {
+            input_id: 0,
             weight: 1,
             cut_value: None,
             is_tree_edge: false,
@@ -103,7 +114,10 @@ impl Default for Edge {
     }
 }
 
-pub(super) fn start(mut graph: StableDiGraph<Vertex, Edge>, config: &Config) -> Layouts<usize> {
+pub(super) fn start(
+    mut graph: StableDiGraph<Vertex, Edge>,
+    config: &Config,
+) -> Layouts<LayoutVertex<usize, usize>> {
     init_graph(&mut graph);
     weakly_connected_components(graph)
         .into_iter()
@@ -206,11 +220,6 @@ fn execute_phase_3(
     mut layers: Vec<Vec<NodeIndex>>,
 ) -> Layout {
     info!(target: "layouting", "Executing phase 3: Coordinate Calculation");
-    for n in graph.node_indices().collect::<Vec<_>>() {
-        if graph[n].is_dummy {
-            graph[n].id = n.index();
-        }
-    }
     let width = layers.iter().map(|l| l.len()).max().unwrap_or(0) as f64;
     let height = layers.len() as f64;
     let mut layouts = p3::create_layouts(graph, &mut layers);
@@ -255,13 +264,14 @@ fn execute_phase_3(
     (
         x_coordinates
             .into_iter()
-            .filter(|(v, _)| !graph[*v].is_dummy)
             // calculate y coordinate
             .map(|(v, x)| {
-                (
-                    graph[v].id,
-                    (x, *rank_to_y_offset.get(&graph[v].rank).unwrap()),
-                )
+                let item = if graph[v].is_dummy {
+                    LayoutVertex::Dummy(graph[v].id)
+                } else {
+                    LayoutVertex::Node(graph[v].id)
+                };
+                (item, (x, *rank_to_y_offset.get(&graph[v].rank).unwrap()))
             })
             .collect::<Vec<_>>(),
         width,
@@ -328,7 +338,7 @@ fn is_valid_layout() {
         false // No duplicates found
     }
 
-    fn layout_is_valid(layout: &[(usize, (f64, f64))]) -> bool {
+    fn layout_is_valid<T>(layout: &[(T, (f64, f64))]) -> bool {
         let rank_scale = 2_i64.pow(31) as f64; // make space to pack x & y into an i64
         let xs = layout
             .iter()

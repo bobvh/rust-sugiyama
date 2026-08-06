@@ -4,14 +4,44 @@ use algorithm::{Edge, Vertex};
 
 use configure::Config;
 use log::info;
-use petgraph::{graph::NodeIndex, stable_graph::StableDiGraph};
+use petgraph::{
+    graph::NodeIndex,
+    stable_graph::{EdgeIndex, StableDiGraph},
+};
 
 mod algorithm;
 pub mod configure;
 mod util;
 
-type Layout = (Vec<(usize, (f64, f64))>, f64, f64);
+/// A layout vertex identified by its corresponding input node or edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LayoutVertex<NodeId, EdgeId> {
+    /// A regular vertex identified by its input node ID.
+    Node(NodeId),
+    /// A dummy vertex identified by the input edge it subdivides.
+    Dummy(EdgeId),
+}
+
+type Layout = (Vec<(LayoutVertex<usize, usize>, (f64, f64))>, f64, f64);
 type Layouts<T> = Vec<(Vec<(T, (f64, f64))>, f64, f64)>;
+
+fn discard_dummies<NodeId, EdgeId>(
+    layouts: Layouts<LayoutVertex<NodeId, EdgeId>>,
+) -> Layouts<NodeId> {
+    layouts
+        .into_iter()
+        .map(|(layout, width, height)| {
+            let layout = layout
+                .into_iter()
+                .filter_map(|(vertex, coordinates)| match vertex {
+                    LayoutVertex::Node(id) => Some((id, coordinates)),
+                    LayoutVertex::Dummy(_) => None,
+                })
+                .collect();
+            (layout, width, height)
+        })
+        .collect()
+}
 
 /// Creates a graph layout from edges, which are given as a `&[(u32, u32)]`.
 ///
@@ -20,8 +50,26 @@ type Layouts<T> = Vec<(Vec<(T, (f64, f64))>, f64, f64)>;
 /// list of the vertex number (as specified in the edges) and its x and y
 /// position respectively.
 pub fn from_edges(edges: &[(u32, u32)], config: &Config) -> Layouts<usize> {
+    discard_dummies(from_edges_with_dummies(edges, config))
+}
+
+/// Creates a graph layout from edges and, when enabled by
+/// [`Config::dummy_vertices`], retains the dummy vertices used to subdivide
+/// edges that span multiple ranks.
+///
+/// A dummy vertex contains the index of the input edge it subdivides. Parallel
+/// input edges therefore have distinct dummy vertex identifiers.
+pub fn from_edges_with_dummies(
+    edges: &[(u32, u32)],
+    config: &Config,
+) -> Layouts<LayoutVertex<usize, usize>> {
     info!(target: "initializing", "Creating new layout from edges, containing {} edges", edges.len());
-    let graph = StableDiGraph::from_edges(edges);
+    let graph = StableDiGraph::from_edges(
+        edges
+            .iter()
+            .enumerate()
+            .map(|(input_id, &(tail, head))| (tail, head, Edge::with_input_id(input_id))),
+    );
     algorithm::start(graph, config)
 }
 
@@ -35,14 +83,29 @@ pub fn from_graph<V, E>(
     vertex_size: &impl Fn(NodeIndex, &V) -> (f64, f64),
     config: &Config,
 ) -> Layouts<NodeIndex> {
-    info!(target: "initializing", 
-        "Creating new layout from existing graph, containing {} vertices and {} edges.", 
-        graph.node_count(), 
+    discard_dummies(from_graph_with_dummies(graph, vertex_size, config))
+}
+
+/// Creates a graph layout from a preexisting [`StableDiGraph<V, E>`] and, when
+/// enabled by [`Config::dummy_vertices`], retains the dummy vertices used to
+/// subdivide edges that span multiple ranks.
+///
+/// Regular vertices contain their [`NodeIndex`], while dummy vertices contain
+/// the [`EdgeIndex`] of the original input edge they subdivide. The input edge
+/// weights are neither cloned nor inspected.
+pub fn from_graph_with_dummies<V, E>(
+    graph: &StableDiGraph<V, E>,
+    vertex_size: &impl Fn(NodeIndex, &V) -> (f64, f64),
+    config: &Config,
+) -> Layouts<LayoutVertex<NodeIndex, EdgeIndex>> {
+    info!(target: "initializing",
+        "Creating new layout from existing graph, containing {} vertices and {} edges.",
+        graph.node_count(),
         graph.edge_count());
 
     let graph = graph.map(
         |id, v| Vertex::new(id.index(), vertex_size(id, v)),
-        |_, _| Edge::default(),
+        |id, _| Edge::with_input_id(id.index()),
     );
 
     algorithm::start(graph, config)
@@ -50,7 +113,13 @@ pub fn from_graph<V, E>(
         .map(|(l, w, h)| {
             (
                 l.into_iter()
-                    .map(|(id, coords)| (NodeIndex::from(id as u32), coords))
+                    .map(|(item, coordinates)| {
+                        let item = match item {
+                            LayoutVertex::Node(id) => LayoutVertex::Node(NodeIndex::new(id)),
+                            LayoutVertex::Dummy(id) => LayoutVertex::Dummy(EdgeIndex::new(id)),
+                        };
+                        (item, coordinates)
+                    })
                     .collect(),
                 w,
                 h,
@@ -74,9 +143,9 @@ pub fn from_vertices_and_edges<'a>(
     edges: &'a [(u32, u32)],
     config: &Config,
 ) -> Layouts<usize> {
-    info!(target: "initializing", 
-        "Creating new layout from existing graph, containing {} vertices and {} edges.", 
-        vertices.len(), 
+    info!(target: "initializing",
+        "Creating new layout from existing graph, containing {} vertices and {} edges.",
+        vertices.len(),
         edges.len());
 
     let mut graph = StableDiGraph::new();
@@ -94,7 +163,7 @@ pub fn from_vertices_and_edges<'a>(
         );
     }
 
-    algorithm::start(graph, config)
+    discard_dummies(algorithm::start(graph, config))
 }
 
 #[test]
@@ -102,6 +171,61 @@ fn run_algo_empty_graph() {
     let edges = [];
     let g = from_edges(&edges, &Config::default());
     assert!(g.is_empty());
+}
+
+#[cfg(test)]
+mod with_dummies {
+    use petgraph::stable_graph::StableDiGraph;
+
+    use super::{
+        configure::Config, from_edges_with_dummies, from_graph_with_dummies, LayoutVertex,
+    };
+
+    #[test]
+    fn from_edges_tracks_parallel_edge_provenance() {
+        let edges = [(0, 1), (1, 2), (2, 3), (0, 3), (0, 3)];
+        let layouts = from_edges_with_dummies(&edges, &Config::default());
+        let vertices = &layouts[0].0;
+
+        assert_eq!(
+            vertices
+                .iter()
+                .filter(|(vertex, _)| *vertex == LayoutVertex::Dummy(3))
+                .count(),
+            2
+        );
+        assert_eq!(
+            vertices
+                .iter()
+                .filter(|(vertex, _)| *vertex == LayoutVertex::Dummy(4))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn from_graph_needs_no_vertex_or_edge_trait_bounds() {
+        #[derive(Debug)]
+        struct NotClone;
+
+        let mut graph = StableDiGraph::new();
+        let nodes = (0..4).map(|_| graph.add_node(NotClone)).collect::<Vec<_>>();
+        graph.add_edge(nodes[0], nodes[1], NotClone);
+        graph.add_edge(nodes[1], nodes[2], NotClone);
+        graph.add_edge(nodes[2], nodes[3], NotClone);
+        let long_edge = graph.add_edge(nodes[0], nodes[3], NotClone);
+
+        let layouts = from_graph_with_dummies(&graph, &|_, _| (0.0, 0.0), &Config::default());
+        let vertices = &layouts[0].0;
+
+        assert_eq!(
+            vertices
+                .iter()
+                .filter(|(vertex, _)| *vertex == LayoutVertex::Dummy(long_edge))
+                .count(),
+            2
+        );
+    }
 }
 
 #[cfg(test)]

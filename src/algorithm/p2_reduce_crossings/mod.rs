@@ -203,30 +203,31 @@ pub(super) fn insert_dummy_vertices(
     for edge in graph.edge_indices().collect::<Vec<_>>() {
         if slack(graph, edge, minimum_length) > 0 {
             let (mut tail, head) = graph.edge_endpoints(edge).unwrap();
+            let edge_data = graph[edge];
+            let input_id = edge_data.input_id;
             trace!(target: "crossing_reduction", 
                 "Inserting {} dummy vertices between: ({}, {})", 
                 graph[head].rank - graph[tail].rank - 1, 
                 tail.index(), 
                 head.index());
 
-            // we don't need to remember edges that where removed
             graph.remove_edge(edge);
             for rank in (graph[tail].rank + 1)..graph[head].rank {
-                // usize usize::MAX id as reserved value for a dummy vertex
                 let d = Vertex {
+                    id: input_id,
                     is_dummy: true,
                     size: (dummy_size, 0.0),
+                    rank,
                     ..Default::default()
                 };
                 let new = graph.add_node(d);
                 graph[new].align = new;
                 graph[new].root = new;
                 graph[new].sink = new;
-                graph[new].rank = rank;
-                graph.add_edge(tail, new, Edge::default());
+                graph.add_edge(tail, new, edge_data);
                 tail = new;
             }
-            graph.add_edge(tail, head, Edge::default()); // add last dummy edge connecting to the head
+            graph.add_edge(tail, head, edge_data);
         }
     }
 }
