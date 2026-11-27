@@ -52,8 +52,8 @@ Currently, there are three options to create a layout:
 They will divide the graph into its connected components and calculate the coordinates seperately for each component.
 The API is implemented via the builder pattern, where a user may specify values like the minimum spacing between vertices etc.
 
-### build_layout_from_edges
-This takes a `&[u32, u32]` slice and calculates the x and y coordinates, the height of the graph, and the width.
+### from_edges
+This takes a `&[(u32, u32)]` slice and calculates the x and y coordinates, the height of the graph, and the width.
 
 ```rust
 use rust_sugiyama::{configure::Config, from_edges};
@@ -87,7 +87,7 @@ let edges = [
 let layouts = from_edges(
     &edges,
     &Config {
-        vertex_spacing: 20,
+        vertex_spacing: 20.0,
         ..Default::default()
     },
 );
@@ -98,11 +98,15 @@ for (layout, width, height) in layouts {
 }
 ```
 
-### build_layout_from_graph
+### from_graph
 Takes as input a `&StableDiGraph<V, E>` and calculates the x and y coordinates, the height and width of the graph.
 `NodeIndices` are preserved between layouts and map directly to the input graph.
+The second argument returns the width and height of each vertex.
 
 ```rust
+use std::collections::HashMap;
+
+use petgraph::stable_graph::StableDiGraph;
 use rust_sugiyama::{configure::Config, from_graph};
 
 let mut g: StableDiGraph<String, usize> = StableDiGraph::new();
@@ -122,8 +126,9 @@ g.add_edge(jerry, morty, 1);
 
 let layouts = from_graph(
     &g,
+    &|_, name: &String| (name.len() as f64 * 15.0, 25.0),
     &Config {
-        vertex_spacing: 100,
+        vertex_spacing: 100.0,
         ..Default::default()
     },
 )
@@ -131,7 +136,7 @@ let layouts = from_graph(
 .map(|(layout, width, height)| {
     let mut new_layout = HashMap::new();
     for (id, coords) in layout {
-        new_layout.insert(g[NodeIndex::from(id)].clone(), coords);
+        new_layout.insert(g[id].clone(), coords);
     }
     (new_layout, width, height)
 })
@@ -144,14 +149,14 @@ for (layout, width, height) in layouts {
 ```
 
 ### configuration via envs
-It is also possible to configure the algorithm via environment variables, using the method `configure_from_env()`. 
+It is also possible to configure the algorithm via environment variables, using the method `Config::new_from_env()`.
 
 Environment variables that can be set are:
 
 |ENV|values|default|description|
 |---|------|-------|-------|
 | RUST_GRAPH_MIN_LEN    | integer, > 0                | 1          | minimum edge length between layers |
-| RUST_GRAPH_V_SPACING  | integer, > 0                | 10         | minimum spacing between vertices on the same layer |
+| RUST_GRAPH_V_SPACING  | float, > 0                  | 10.0       | minimum spacing between vertices on the same layer |
 | RUST_GRAPH_DUMMIES    | (y\|n)                       | y          | if dummy vertices are included in the final layout |
 | RUST_GRAPH_R_TYPE     | (original\|minimize\|up\|down) | minimize   | defines how vertices are places vertically |
 | RUST_GRAPH_CROSS_MIN  | (barycenter\|median)         | barycenter | which heuristic to use for crossing reduction |
