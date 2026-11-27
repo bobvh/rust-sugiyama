@@ -1,5 +1,29 @@
-# Rust Sugiyama
-![example worklfow](https://github.com/paddison/rust-sugiyama/actions/workflows/rust_ci.yml/badge.svg)
+# rust-sugiyama-bvh
+![CI](https://github.com/bobvh/rust-sugiyama/actions/workflows/rust_ci.yml/badge.svg)
+
+A temporary fork of
+[rust-sugiyama](https://github.com/paddison/rust-sugiyama). Upstream discards
+the dummy vertices it uses to route edges across layers, so callers can't tell
+where those edges should bend. This fork adds `from_edges_with_dummies`,
+`from_graph_with_dummies`, and `LayoutVertex` to expose them. The existing
+layout functions still return only input vertices.
+
+These changes are proposed upstream in
+[PR #29](https://github.com/paddison/rust-sugiyama/pull/29). If it is merged and
+released to crates.io, this fork will no longer be maintained and users should
+switch back to `rust-sugiyama`.
+
+The fork is based on upstream commit
+[`75f31ef`](https://github.com/paddison/rust-sugiyama/commit/75f31ef).
+It is maintained separately by bobvh and is not an official upstream release.
+The original MIT license and attribution are preserved.
+
+To use the fork while keeping existing `rust_sugiyama` imports:
+
+```toml
+[dependencies]
+rust-sugiyama = { package = "rust-sugiyama-bvh", version = "0.4.0" }
+```
 
 ## Description
 
@@ -15,7 +39,8 @@ Crossing Reduction follows the weighted median heuristic which is also descriped
 
 Finally, the implementation for coordinate assignment follows the algorithm provided by Brandes and Koepf, which can be found in this [paper](https://www.semanticscholar.org/paper/Fast-and-Simple-Horizontal-Coordinate-Assignment-Brandes-K%C3%B6pf/69cb129a8963b21775d6382d15b0b447b01eb1f8).
 
-Bugs or feature requests can be either submitted via a github issue or by contacting patrickbaumann579@gmail.com.
+Bugs or feature requests for this fork can be submitted via a
+[GitHub issue](https://github.com/bobvh/rust-sugiyama/issues).
 
 ## Usage
 

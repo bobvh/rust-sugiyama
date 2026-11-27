@@ -1,19 +1,22 @@
 [package]
-name = "rust-sugiyama"
+name = "rust-sugiyama-bvh"
 version = "0.4.0"
 edition = "2021"
 license = "MIT"
 authors = ["paddison"]
 
-description = "Implementation of Sugiyama's algorithm to calculate coordinates of a directed graph"
+description = "Fork of rust-sugiyama with access to dummy vertices in directed graph layouts"
 readme = "README.md"
 
-homepage = "https://github.com/paddison/rust-sugiyama"
-repository = "https://github.com/paddison/rust-sugiyama"
+homepage = "https://github.com/bobvh/rust-sugiyama"
+repository = "https://github.com/bobvh/rust-sugiyama"
 
 keywords = ["graph", "graph-display", "directed-graph"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "rust_sugiyama"
 
 [dependencies]
 log = "0.4.20"
