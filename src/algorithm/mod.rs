@@ -258,8 +258,6 @@ fn execute_phase_3(
         current_rank_top_offset += max_height;
     }
 
-    let mut v = x_coordinates.iter().collect::<Vec<_>>();
-    v.sort_by(|a, b| a.0.index().cmp(&b.0.index()));
     // format to NodeIndex: (x, y), width, height
     (
         x_coordinates

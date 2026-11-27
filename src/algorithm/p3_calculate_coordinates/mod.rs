@@ -91,12 +91,6 @@ pub(crate) fn calculate_relative_coords(
     info!(target: "coordinate_calculation", 
         "Calculate relative coordinates, by taking average between two medians of absolute x-coordinates for each layout direction");
     // sort all 4 coordinates per vertex in ascending order
-    for l in &aligned_layouts {
-        let mut v = l.iter().collect::<Vec<_>>();
-        v.sort_by(|a, b| a.0.index().cmp(&b.0.index()));
-        // format to NodeIndex: (x, y), width, height
-        // println!("{v:?}\n");
-    }
     let mut sorted_layouts = HashMap::new();
     for k in aligned_layouts.first().unwrap().keys() {
         let mut vertex_coordinates = [
